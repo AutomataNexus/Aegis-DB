@@ -261,7 +261,7 @@ pub fn Login() -> impl IntoView {
 
                             <div class="demo-hint">
                                 <strong>"Demo credentials:"</strong><br/>
-                                "DevOps / ***REMOVED***$ (admin)"<br/>
+                                "admin / (set via AEGIS_ADMIN_PASSWORD)"<br/>
                                 "demo / demo (viewer)"
                             </div>
                         </Show>
