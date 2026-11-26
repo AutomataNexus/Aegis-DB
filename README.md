@@ -1,150 +1,110 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/AutomataNexus/assets/main/AegisDB-logo.png" alt="AegisDB Logo" width="400">
+  <img src="docs/assets/images/aegis-db-logo.png" alt="Aegis-DB" width="260">
 </p>
 
 <h1 align="center">Aegis-DB</h1>
 
 <p align="center">
-  <strong>One database. Every data model. Written in Rust.</strong>
+  <strong>One database. Thirteen data models. Written in Rust.</strong>
 </p>
 
 <p align="center">
-  <a href="https://crates.io/crates/aegis-server"><img src="https://img.shields.io/crates/v/aegis-server.svg" alt="crates.io"></a>
-  <a href="LICENSE.md"><img src="https://img.shields.io/badge/License-BSL%201.1-blue.svg" alt="License"></a>
-  <img src="https://img.shields.io/badge/tests-843%20passing-brightgreen.svg" alt="Tests">
-  <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/Rust-1.85%2B-orange.svg" alt="Rust"></a>
-  <img src="https://img.shields.io/badge/paradigms-13-blueviolet.svg" alt="13 Data Paradigms">
-  <img src="https://img.shields.io/badge/LOC-69K%2B-informational.svg" alt="Lines of Code">
+  <img src="https://img.shields.io/badge/version-0.6.0-5fbfb8.svg" alt="Version 0.6.0">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-BSL%201.1-1a1a1a.svg" alt="License: BSL 1.1"></a>
+  <img src="https://img.shields.io/badge/Rust-1.85%2B-5fbfb8.svg" alt="Rust 1.85+">
+  <img src="https://img.shields.io/badge/paradigms-13-1a1a1a.svg" alt="13 data paradigms">
 </p>
 
 <p align="center">
   SQL &bull; Documents &bull; Key-Value &bull; Time Series &bull; Graph &bull; Streaming &bull; Vector &bull; Full-Text &bull; Geospatial &bull; Columnar &bull; Objects &bull; Wide-Column &bull; Ledger<br>
-  All in a single binary. No external dependencies.
+  One server binary, one port, one backup, one set of credentials.
 </p>
 
 ---
 
-## 30-Second Quickstart
+## Quickstart
+
+Aegis-DB builds from source with Rust 1.85 or newer. No OpenSSL, `libssl-dev` or `pkg-config` needed; TLS is rustls throughout.
 
 ```bash
-# Install and run
-cargo install aegis-server
-aegis-server
-
-# That's it. Server is running on http://localhost:9090
+git clone https://github.com/AutomataNexus/Aegis-DB.git
+cd Aegis-DB
+cargo build --release -p aegis-server
 ```
 
+The server fails closed: until an admin account exists, protected endpoints return `503`. Set one at startup:
+
 ```bash
-# Create a table
-curl -X POST http://localhost:9090/api/v1/query \
+export AEGIS_ADMIN_USERNAME=admin
+export AEGIS_ADMIN_PASSWORD='choose-a-strong-password'
+./target/release/aegis-server --data-dir ./data
+# Listening on http://127.0.0.1:9090
+```
+
+Log in once and send the token with every request:
+
+```bash
+TOKEN=$(curl -s -X POST http://localhost:9090/api/v1/auth/login \
   -H "Content-Type: application/json" \
+  -d '{"username":"admin","password":"choose-a-strong-password"}' | jq -r .token)
+
+curl -X POST http://localhost:9090/api/v1/query \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"sql": "CREATE TABLE users (id INT, name TEXT, email TEXT)"}'
 
-# Insert data
 curl -X POST http://localhost:9090/api/v1/query \
-  -H "Content-Type: application/json" \
-  -d '{"sql": "INSERT INTO users VALUES (1, '\''Alice'\'', '\''alice@example.com'\'')"}'
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"sql": "INSERT INTO users VALUES ($1, $2, $3)", "params": [1, "Alice", "alice@example.com"]}'
 
-# Query it back
 curl -X POST http://localhost:9090/api/v1/query \
-  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"sql": "SELECT * FROM users"}'
 ```
 
-Or install the CLI:
-
-```bash
-cargo install aegisdb-cli
-
-aegis-client query "CREATE TABLE users (id INT, name TEXT)"
-aegis-client query "INSERT INTO users VALUES (1, 'Alice')"
-aegis-client query "SELECT * FROM users"
-aegis-client shell  # Interactive SQL shell
-```
+The examples below leave out those two headers for readability. Every call needs `Authorization: Bearer $TOKEN`, and JSON bodies need `Content-Type: application/json`.
 
 ---
 
-## Why Aegis-DB?
+## Why Aegis-DB
 
-Most projects end up running Postgres + Redis + Elasticsearch + InfluxDB + Kafka. That's 5 databases to deploy, monitor, back up, and keep in sync.
+Most stacks end up running Postgres, Redis, MongoDB, InfluxDB, Kafka and Elasticsearch side by side, each with its own deployment, monitoring, backups and credentials. Aegis-DB serves all of those workloads from one process:
 
-Aegis-DB replaces all of them with a single binary:
+| Need | Usually | Aegis-DB |
+|------|---------|----------|
+| Relational | PostgreSQL | `POST /api/v1/query` (SQL) |
+| Cache / key-value | Redis | `/api/v1/kv` |
+| Documents | MongoDB | `/api/v1/documents` |
+| Time series | InfluxDB | `/api/v1/timeseries` |
+| Graph | Neo4j | `/api/v1/graph` |
+| Event streaming | Kafka | `/api/v1/streaming` |
+| Vector / KNN | Pinecone, pgvector | `/api/v1/vector` (HNSW) |
+| Full-text search | Elasticsearch | `/api/v1/fts` (BM25) |
+| Geospatial | PostGIS | `/api/v1/geo` (Haversine) |
+| Columnar / OLAP | DuckDB, ClickHouse | `/api/v1/columnar` |
+| Object / blob | S3, MinIO | `/api/v1/objects` |
+| Wide-column | Cassandra, Bigtable | `/api/v1/widecolumn` |
+| Ledger / audit log | QLDB | `/api/v1/ledger` (SHA-256 hash chain) |
 
-| Need | Traditional | Aegis-DB |
-|------|-------------|----------|
-| Relational data | PostgreSQL | `POST /api/v1/query` with SQL |
-| Caching / KV | Redis | `POST /api/v1/kv/keys` |
-| Document store | MongoDB | `POST /api/v1/documents/collections` |
-| Time series | InfluxDB | `POST /api/v1/timeseries/write` |
-| Graph queries | Neo4j | `POST /api/v1/graph/nodes` |
-| Event streaming | Kafka | `POST /api/v1/streaming/publish` |
-| Vector / KNN | Pinecone / pgvector | `POST /api/v1/vector/collections/:name/search` |
-| Full-text search | Elasticsearch | `POST /api/v1/fts/indexes/:name/search` (BM25) |
-| Geospatial | PostGIS | `POST /api/v1/geo/collections/:name/nearest` (Haversine) |
-| Columnar / OLAP | DuckDB / ClickHouse | `POST /api/v1/columnar/tables/:name/aggregate` |
-| Object / blob store | S3 / MinIO | `PUT /api/v1/objects/buckets/:bucket/object/*key` |
-| Wide-column | Cassandra / Bigtable | `PUT /api/v1/widecolumn/tables/:name/rows/:row` |
-| Ledger / audit log | QLDB | `POST /api/v1/ledger/ledgers/:name/entries` (hash-chained) |
-
-One binary. One port. One backup. One set of credentials.
+Aegis-DB is the database under the AutomataNexus edge-AI building automation stack, running on field controllers and on the central server.
 
 ---
 
-## Benchmarks
-
-Tested on Intel Core Ultra 9 275HX, 48GB RAM, Rust 1.95.0 (v0.3.1).
-
-### Engine-Level (direct calls, no network)
-
-| Workload | Throughput |
-|----------|-----------|
-| SQL single-row insert | **204,000 rows/sec** |
-| KV read (64B values) | **10,800,000 ops/sec** |
-| KV write (64B values) | **4,100,000 ops/sec** |
-| KV delete | **27,600,000 ops/sec** |
-| Atomic fund transfer (read + verify + debit + credit) | **971,000 TPS** |
-
-### vs SpacetimeDB
-
-The transfer benchmark does the **full transactional work** SpacetimeDB's reducer
-does — read both balances, verify funds, then debit + credit atomically under a
-single held write lock — a like-for-like comparison (both in-process, in-memory).
-
-| Workload | Aegis-DB | SpacetimeDB | |
-|----------|----------|-------------|---|
-| Fund transfer, 0% contention | **971,000 TPS** | 107,850 TPS | **9.0x faster** |
-| Fund transfer, high contention | **2,542,000 TPS** | 103,590 TPS | **24.5x faster** |
-
-### HTTP API (50 concurrent connections)
-
-| Endpoint | Throughput | Avg Latency |
-|----------|-----------|-------------|
-| SQL Insert | 72,441 ops/sec | 689 μs |
-| SQL Read | 71,587 ops/sec | 697 μs |
-| KV Get | 76,523 ops/sec | 652 μs |
-
-Full results: [benchmarks/RESULTS.md](benchmarks/RESULTS.md)
-
----
-
-## Features
-
-### Thirteen Data Models, One API
+## Data Models
 
 ```bash
 # SQL
 curl -X POST localhost:9090/api/v1/query \
-  -d '{"sql": "SELECT * FROM users WHERE age > 21"}'
+  -d '{"sql": "SELECT name FROM users WHERE id = $1", "params": [1]}'
 
-# Key-Value
+# Key-value
 curl -X POST localhost:9090/api/v1/kv/keys \
   -d '{"key": "session:abc", "value": {"user_id": 1}}'
 
 # Documents
 curl -X POST localhost:9090/api/v1/documents/collections/products/documents \
-  -d '{"name": "Widget", "price": 9.99, "tags": ["sale"]}'
+  -d '{"document": {"name": "Widget", "price": 9.99, "tags": ["sale"]}}'
 
-# Time Series
+# Time series (one point, or many with /write/batch)
 curl -X POST localhost:9090/api/v1/timeseries/write \
   -d '{"metric": "cpu_usage", "value": 72.5, "tags": {"host": "web-1"}}'
 
@@ -152,295 +112,202 @@ curl -X POST localhost:9090/api/v1/timeseries/write \
 curl -X POST localhost:9090/api/v1/graph/nodes \
   -d '{"label": "Person", "properties": {"name": "Alice"}}'
 
-# Streaming
+# Streaming (create the channel once, then publish)
+curl -X POST localhost:9090/api/v1/streaming/channels -d '{"id": "orders"}'
 curl -X POST localhost:9090/api/v1/streaming/publish \
   -d '{"channel": "orders", "event_type": "order_created", "source": "shop", "data": {"order_id": 123}}'
 
-# Vector / KNN (HNSW)
+# Vector / KNN (HNSW; cosine, L2 or dot product)
 curl -X POST localhost:9090/api/v1/vector/collections/docs/search \
-  -d '{"vector": [0.12, -0.04, ...], "k": 10, "filter": {"source": "wiki"}}'
+  -d '{"vector": [0.12, -0.04, 0.33], "k": 10, "filter": {"source": "wiki"}}'
 
-# Full-Text Search (BM25)
+# Full-text (BM25)
 curl -X POST localhost:9090/api/v1/fts/indexes/articles/search \
   -d '{"query": "rust database", "k": 10}'
 
-# Geospatial (nearest-k, Haversine)
+# Geospatial (nearest-k)
 curl -X POST localhost:9090/api/v1/geo/collections/cities/nearest \
   -d '{"lat": 40.7128, "lon": -74.0060, "k": 5}'
 
-# Columnar / OLAP (group-by aggregation)
+# Columnar (group-by aggregation)
 curl -X POST localhost:9090/api/v1/columnar/tables/sales/aggregate \
   -d '{"group_by": ["region"], "aggregates": [{"func": "sum", "column": "amount"}]}'
 
-# Object / blob store (S3-style; raw body is the content)
+# Object store (raw body is the object)
 curl -X PUT localhost:9090/api/v1/objects/buckets/media/object/img/logo.png \
   -H "Content-Type: image/png" --data-binary @logo.png
 
-# Wide-column (sparse, dynamic columns; last-write-wins)
+# Wide-column (sparse columns, per-cell timestamps, last write wins)
 curl -X PUT localhost:9090/api/v1/widecolumn/tables/users/rows/user:1 \
   -d '{"columns": {"name": "Alice", "age": 30}}'
 
-# Ledger (immutable, hash-chained append-only log)
+# Ledger (append-only, hash-chained, verifiable)
 curl -X POST localhost:9090/api/v1/ledger/ledgers/audit/entries \
   -d '{"payload": {"event": "login", "user": "alice"}}'
 ```
 
-### Multi-Database Isolation
+**Created on first write.** Document, vector and geo collections, full-text indexes, columnar and wide-column tables, buckets and ledgers are created the first time you write to them, with schemas inferred where needed. Reads on something that does not exist still return an error, so typos are not hidden.
 
-Each application gets its own isolated database:
+**One server, many databases.** Add `"database": "app_one"` to a query and each application gets its own isolated schema. Databases are provisioned on first use.
 
-```json
-{"database": "app_one", "sql": "CREATE TABLE users (id INT, name TEXT)"}
-{"database": "app_two", "sql": "CREATE TABLE users (id INT, name TEXT)"}
-```
+### SQL
 
-Different apps, different schemas, same server. Databases are auto-provisioned on first query.
-
-### Auto-Created Containers
-
-You never have to create a container before writing to it. The first write to a
-collection, table, bucket, index, or ledger creates it on demand — across
-documents, vector, full-text, geo, columnar, object, wide-column, and ledger
-(schemas are inferred where needed). Reads on something that doesn't exist still
-return a clear error, so typos aren't masked.
+- `SELECT`, `INSERT`, `UPDATE`, `DELETE` and DDL
+- `INNER`, `LEFT`, `RIGHT`, `FULL` and `CROSS` joins (hash join and nested loop)
+- `UNION`, `UNION ALL`, `INTERSECT`, `EXCEPT`
+- `GROUP BY`, `HAVING`, `ORDER BY`, `LIMIT`/`OFFSET`, `DISTINCT`, subqueries (`IN`, `EXISTS`, scalar)
+- String, math and date functions (`UPPER`, `SUBSTRING`, `TRIM`, `ROUND`, `COALESCE`, `NULLIF`, `NOW`, `EXTRACT`, `CONCAT`, `REPLACE` and more)
+- Multi-statement transactions (`BEGIN` / `COMMIT` / `ROLLBACK`) with snapshot isolation and automatic rollback on error
+- `NOT NULL`, `PRIMARY KEY` and `UNIQUE` enforced on insert
+- Positional parameters (`$1`, `$2`) and prepared statements, parsed and planned once:
 
 ```bash
-# No setup — this single call both creates the ledger and appends to it
-curl -X POST localhost:9090/api/v1/ledger/ledgers/audit/entries \
-  -d '{"payload": {"event": "login"}}'
-```
-
-### Transactions
-
-```sql
-BEGIN;
-INSERT INTO accounts VALUES (1, 'Alice', 1000);
-INSERT INTO accounts VALUES (2, 'Bob', 500);
-COMMIT;
--- Atomic: both rows inserted or neither. ROLLBACK undoes all changes.
-```
-
-Multi-statement transactions with snapshot isolation. Auto-rollback on errors.
-
-### Parameterized Queries
-
-```bash
-curl -X POST localhost:9090/api/v1/query \
-  -d '{"sql": "SELECT * FROM users WHERE id = $1", "params": [42]}'
-```
-
-Bind `$1, $2, ...` placeholders to prevent SQL injection and enable plan reuse.
-
-For repeated execution, **prepare once and bind many times** (parsed and planned
-once server-side):
-
-```bash
-# Returns { "statement_id": "stmt_1" }
 curl -X POST localhost:9090/api/v1/prepare -d '{"sql": "SELECT * FROM users WHERE id = $1"}'
+# {"statement_id": "stmt_1"}
 curl -X POST localhost:9090/api/v1/prepared/execute -d '{"statement_id": "stmt_1", "params": [42]}'
 ```
 
-### Distributed Clustering
+### Time Series
 
-```bash
-# Start a 3-node cluster
-aegis-server --port 9090 --node-name Leader --peers 127.0.0.1:9091,127.0.0.1:9092
-aegis-server --port 9091 --node-name Replica1 --peers 127.0.0.1:9090,127.0.0.1:9092
-aegis-server --port 9092 --node-name Replica2 --peers 127.0.0.1:9090,127.0.0.1:9091
-```
+- Gorilla-style compression, tag filtering and per-bucket downsampling (`step`)
+- Batch ingest: `POST /api/v1/timeseries/write/batch` takes many points in one request
+- **Hot and cold tiers.** Recent data stays in memory (7 days by default, `AEGIS_TS_HOT_DAYS`). Older blocks move to compressed per-series files on disk and are kept for `AEGIS_TS_COLD_DAYS` (365 by default). Queries that reach past the hot window read the cold tier transparently, and memory stays bounded by the hot window.
+- Query size guard: `AEGIS_TS_MAX_QUERY_POINTS` (2,000,000 by default) returns `413` instead of exhausting memory
+- Admin-only purge of a whole metric: `DELETE /api/v1/timeseries/metrics/:name`
 
-- **Mutation replication** — SQL writes forwarded to all peers automatically
-- Raft consensus with leader election
-- Consistent hashing for data distribution
-- 2-phase commit for distributed transactions
-- CRDTs for conflict-free replication (8 types)
-- OTA rolling updates across nodes
+### Documents
 
-### Aegis-Vault (Integrated Secrets Manager)
-
-Auto-initializes at startup. No external dependencies required.
-
-- **AES-256-GCM encrypted** secret storage on disk
-- **Seal/unseal** with passphrase-derived keys (Argon2id)
-- **Secret versioning** — keep N previous versions, configurable
-- **Transit encryption** — encrypt/decrypt data without storing it
-- **Access policies** — control which components see which secrets
-- **Audit logging** — every secret access recorded
-- **Provider chain** — built-in vault → external HashiCorp Vault → environment variables
-- API at `/api/v1/vault/*`
-
-### Aegis-Shield (Security Shield)
-
-Auto-runs as middleware on every request. Zero configuration needed.
-
-- **SQL injection detection** — 30+ regex patterns with scoring (0-100)
-- **IP reputation tracking** — per-IP behavior scoring (-100 to +100)
-- **Auto-blocking** — configurable thresholds, escalating ban durations
-- **Request fingerprinting** — detect scanners (sqlmap, nikto, etc.)
-- **Query anomaly detection** — baseline learning, deviation alerting
-- **Threat feed** — real-time event stream with statistics
-- **Security presets** — Strict / Moderate / Permissive
-- **Allowlists** — exempt trusted IPs from all checks
-- API at `/api/v1/shield/*`
-
-### Enterprise Security
-
-- **Authentication on all endpoints** — mandatory when admin users configured; startup + per-request security warnings when unconfigured
-- **TLS/HTTPS** with rustls (TLSv1.2/1.3)
-- **Argon2id** password hashing with session revocation on password change
-- **RBAC** with 25+ granular permissions
-- **OAuth2/OIDC** and **LDAP/Active Directory**
-- **MFA** with TOTP (RFC 6238)
-- **Rate limiting** on all data and query endpoints (token bucket)
-- **HashiCorp Vault** integration
-- **Audit logging** (100k+ entries)
-- **Request body limits** (10MB default, configurable)
-- **Connection limits** (10K concurrent, configurable)
-- **Sanitized error responses** — no internal details leaked to clients
-- **CORS security** — wildcard mode disables credentials (CSRF prevention)
-- **Constraint enforcement** — NOT NULL, PRIMARY KEY, UNIQUE validated on INSERT
-- **Query safety limits** — SELECT results capped at 100K rows
-
-### Regulatory Compliance
-
-Built-in support for HIPAA, GDPR, CCPA, SOC 2, and FERPA:
-
-- GDPR right to erasure (Article 17) with deletion certificates
-- GDPR data portability (Article 20) with export
-- CCPA Do Not Sell tracking
-- HIPAA PHI column-level data classification
-- Breach detection and notification
-- Consent management with full audit trail
-- Cryptographic audit log verification
-
-### SQL Engine
-
-- Full SELECT/INSERT/UPDATE/DELETE/DDL support
-- JOINs (INNER, LEFT, RIGHT, FULL, CROSS) with HashJoin and NestedLoop strategies
-- **Set operations** — UNION, UNION ALL, INTERSECT, EXCEPT
-- GROUP BY, HAVING, ORDER BY, LIMIT/OFFSET, DISTINCT
-- Subqueries (IN, EXISTS, scalar)
-- 18 scalar functions (UPPER, LOWER, ROUND, CEIL, FLOOR, SUBSTRING, TRIM, NULLIF, NOW, EXTRACT, CONCAT, REPLACE, etc.)
-- Parameterized queries ($1, $2) with plan caching
-- Table-qualified wildcards (SELECT t.*)
-
-### Document Store
-
-- Full CRUD with schema validation
-- 13 filter types (Eq, Ne, Gt, Lt, In, Regex, Contains, etc.)
-- **Index-accelerated queries** — hash/btree indexes used for Eq lookups
-- Sort, skip, limit, and field projection
-- Full-text search with inverted index
+- Full CRUD, bulk insert and delete
+- Filters: `Eq`, `Ne`, `Gt`, `Gte`, `Lt`, `Lte`, `In`, `Nin`, `Exists`, `Regex`, `Contains`, `StartsWith`, `EndsWith`, combined with `And`, `Or`, `Not`
+- Hash and B-tree indexes used for equality lookups
+- Sort, skip, limit, field projection and cursor pagination (`cursor` / `next_cursor`)
 
 ### Streaming
 
 - Pub/sub channels with persistent history
-- **Live SSE subscription** — `GET /api/v1/streaming/channels/:channel/sse` streams
-  events to a client in real time (`text/event-stream`)
-- **Consumer groups** with offset tracking and member management
-- **Acknowledgment enforcement** (Auto, AtLeastOnce, ExactlyOnce)
-- Event filtering, windowed aggregation, CDC
+- Live subscriptions over Server-Sent Events: `GET /api/v1/streaming/channels/:channel/sse`
+- Consumer groups with offset tracking and Auto, AtLeastOnce and ExactlyOnce acknowledgment
+- Change data capture: SQL mutations publish to streaming channels
 
-### Storage Engine
+### Ledger
 
-- Pluggable backends (Memory, Local filesystem)
-- Block compression (LZ4, Zstd, Snappy)
-- **MVCC with snapshot isolation** — row-level versioning, readers never block writers
-- **Write-ahead logging (WAL)** — crash recovery with automatic replay on startup
-- B-tree and hash indexes
-- Buffer pool with LRU eviction
-- **Query plan cache** — 1024-entry LRU cache, auto-invalidated on DDL changes
-- **CDC (Change Data Capture)** — SQL mutations emit events to streaming channels
-- **Automatic backups** — scheduled hourly with configurable retention and consistency checkpoints
-- **Replication with retry** — mutations forwarded to peers with 3x exponential backoff
-
-### Web Dashboard
-
-Built-in Leptos/WASM dashboard with:
-- Cluster monitoring and node management
-- Database browsers for all paradigms
-- Query builder and SQL editor
-- Real-time activity feed
-- User and role management
+Every entry is chained to the previous one with SHA-256, and `GET /api/v1/ledger/ledgers/:name/verify` reports the first broken link if history was altered. Ledgers created before 0.6.0 keep their original FNV-1a chain and still verify; each ledger's stats report which `hash_version` it uses.
 
 ---
 
-## Installation
+## Security
 
-### From crates.io
+The security shield and the vault start with the server. There are no extra services to run.
+
+### Authentication and access
+
+- Fails closed: with no admin configured, protected endpoints return `503`, never open access (`AEGIS_OPEN_BOOTSTRAP=true` restores open access for local development)
+- Argon2id password hashing, sessions revoked on password change
+- Role-based access control with granular database, table, data, user, system and cluster permissions
+- Dropping a whole collection, index, table, bucket or ledger is admin only
+- OAuth2 / OIDC, LDAP / Active Directory, and TOTP multi-factor authentication
+- TLS 1.2 and 1.3 via rustls; with `AEGIS_PRODUCTION=true` the server refuses to start without TLS
+- Rate limiting, request body limit (10 MB default), connection limit (10,000 default)
+- Sanitized error responses and a 100,000-row cap on `SELECT` results
+- Audit logging, 100,000 entries retained by default
+
+### Security shield (aegis-shield)
+
+Runs as middleware on every request.
+
+- SQL injection detection with 30+ weighted patterns and a 0 to 100 threat score
+- Per-IP reputation (-100 to +100), failed-login tracking, automatic blocking with escalating ban times
+- Scanner fingerprinting (sqlmap, nikto and similar)
+- Query anomaly detection against a learned baseline
+- Strict, Moderate and Permissive presets, IP allowlists and a live threat feed
+- Trusted-proxy list (`AEGIS_TRUSTED_PROXIES`) so clients cannot spoof the IP the shield sees
+- API at `/api/v1/shield/*`
+
+### Vault (aegis-db-vault)
+
+- AES-256-GCM encrypted secrets on disk, sealed and unsealed with an Argon2id-derived key
+- Secret versioning, transit encryption (encrypt and decrypt without storing), access policies and an audit trail
+- Provider chain: built-in vault, then HashiCorp Vault, then environment variables
+- API at `/api/v1/vault/*`
+
+### Compliance
+
+Built-in tooling for HIPAA, GDPR, CCPA, SOC 2 and FERPA programs:
+
+- GDPR erasure (Article 17) with deletion certificates, and portability exports (Article 20)
+- Consent tracking and CCPA Do Not Sell lists
+- Breach detection, incident reports and webhook notification
+- Verifiable deletion audit trail
+
+API at `/api/v1/compliance/*`. See [docs/COMPLIANCE.md](docs/COMPLIANCE.md).
+
+---
+
+## Storage and Clustering
+
+- MVCC with snapshot isolation; readers never block writers
+- Write-ahead log, replayed on startup
+- B-tree and hash indexes, LRU buffer pool, query plan cache invalidated on DDL
+- LZ4, Zstd and Snappy block compression; snapshots and time-series blocks use NexusCompress
+- With `--data-dir`, every store (SQL, KV, documents, graph, the newer engines, users, roles, settings, consent and breach records) persists to disk and reloads on startup
+- Hourly automatic backups with retention, plus on-demand backup and restore
+
+Start a three-node cluster:
 
 ```bash
-cargo install aegis-server    # Server
-cargo install aegisdb-cli     # CLI client
+aegis-server --port 9090 --node-name node-a --peers 127.0.0.1:9091,127.0.0.1:9092
+aegis-server --port 9091 --node-name node-b --peers 127.0.0.1:9090,127.0.0.1:9092
+aegis-server --port 9092 --node-name node-c --peers 127.0.0.1:9090,127.0.0.1:9091
 ```
 
-### From source
+- Raft leader election, consistent hashing, two-phase commit
+- SQL mutations replicated to peers with retry and backoff
+- CRDTs for conflict-free replication: G-Counter, PN-Counter, G-Set, 2P-Set, OR-Set, LWW-Register, MV-Register, LWW-Map
+- Cluster TLS and mutual TLS (`--cluster-tls`, `--cluster-ca-cert`, `--cluster-client-cert`, `--cluster-client-key`)
+- Rolling over-the-air updates across nodes (`/api/v1/updates`)
 
-```bash
-git clone https://github.com/AutomataNexus/Aegis-DB.git
-cd Aegis-DB
-cargo build --release
+---
 
-# Run
-./target/release/aegis-server
-```
+## Tools and Integrations
 
-### With persistence
-
-```bash
-aegis-server --data-dir /var/lib/aegis/data
-```
-
-All data stores (SQL, KV, documents, graph, users, RBAC, settings, consent, breach incidents) are persisted to disk on every mutation and reloaded on startup. WAL provides crash recovery.
-
-### With TLS
-
-```bash
-# Generate a self-signed cert (or use your own)
-openssl req -x509 -newkey rsa:4096 -keyout server.key -out server.crt -days 365 -nodes
-
-aegis-server --tls --tls-cert server.crt --tls-key server.key
-```
-
-### Configuration
-
-```bash
-export AEGIS_ADMIN_USERNAME=admin
-export AEGIS_ADMIN_PASSWORD=your_secure_password
-
-aegis-server --port 9090 --data-dir ./data
-```
-
-See [docs/USER_GUIDE.md](docs/USER_GUIDE.md) for full configuration options.
+- **Web dashboard** (Leptos / WebAssembly): cluster and node monitoring, browsers for every data model, SQL editor and query builder, live activity, user and role management
+- **CLI** (`aegis`): `query`, `shell`, `tables`, `kv`, `status`, `metrics`, `cluster`
+- **Grafana data source** in [integrations/grafana-datasource](integrations/grafana-datasource)
+- **Helm chart** in [deploy/helm/aegis-db](deploy/helm/aegis-db), systemd units in [deploy](deploy)
 
 ---
 
 ## SDKs
 
-The Rust, Python, and JavaScript/TypeScript clients all cover the full surface —
-SQL (positional `$1` params), prepared statements, KV (+ batch), document CRUD +
-cursor-paginated query (+ bulk), time series, graph (+ mutations), schema, health,
-metrics, and live SSE channel subscription.
+The Rust, Python and JavaScript/TypeScript clients cover SQL with parameters, prepared statements, KV (with batch), documents (CRUD, query, cursor pagination, bulk), time series, graph, schema, health, metrics and live SSE subscriptions. The admin SDKs cover users, roles, nodes, backups, settings, compliance, vault and shield.
+
+| SDK | Location | Package |
+|-----|----------|---------|
+| Rust | [crates/aegis-client](crates/aegis-client) | `aegis-client` |
+| Python | [sdks/python](sdks/python) | `aegis-db` |
+| Python admin | [sdks/python-admin](sdks/python-admin) | `aegis-db-admin` |
+| JavaScript / TypeScript | [sdks/javascript](sdks/javascript) | `@aegis-db/client` |
+| JavaScript admin | [sdks/javascript-admin](sdks/javascript-admin) | `@aegis-db/admin` |
 
 ### Python
 
 ```python
 from aegis_db import AegisClient
 
-async with AegisClient("http://localhost:9090") as client:
+async with AegisClient("http://localhost:9090", username="admin", password="...") as client:
     await client.query("INSERT INTO users VALUES ($1, $2)", [1, "Alice"])
     sid = await client.prepare("SELECT * FROM users WHERE id = $1")
     rows = await client.execute_prepared(sid, [1])
-    async for event in client.subscribe_channel("orders"):  # live SSE
+    async for event in client.subscribe_channel("orders"):
         ...
 ```
 
-### JavaScript/TypeScript
+### JavaScript / TypeScript
 
 ```javascript
 import { AegisClient } from '@aegis-db/client';
 
-const client = new AegisClient({ url: 'http://localhost:9090' });
+const client = new AegisClient({ url: 'http://localhost:9090', username: 'admin', password: '...' });
 await client.connect();
 await client.query('INSERT INTO users VALUES ($1, $2)', [1, 'Alice']);
 for await (const event of client.subscribeChannel('orders')) { /* live SSE */ }
@@ -459,23 +326,64 @@ let rows = client.execute_prepared(&id, vec![1.into()]).await?;
 
 ---
 
+## Benchmarks
+
+Measured on **v0.3.1** (June 13, 2026): Intel Core Ultra 9 275HX, 48 GB RAM, WSL2, Rust 1.95. Not yet re-run on 0.6.0. Method and full tables: [benchmarks/RESULTS.md](benchmarks/RESULTS.md).
+
+### Engine level (in-process, no network)
+
+| Workload | Throughput |
+|----------|-----------|
+| SQL single-row insert | 203,700 rows/s |
+| KV get, 64 B | 10,762,000 ops/s |
+| KV set, 64 B | 4,095,000 ops/s |
+| KV delete | 27,557,000 ops/s |
+| Mixed 80% read / 20% write, 100 tasks | 3,297,000 ops/s |
+| Atomic fund transfer (read, verify, debit, credit) | 971,000 TPS |
+
+### Fund transfer vs SpacetimeDB
+
+Both in-process and in-memory. Each Aegis-DB transfer reads both balances, checks funds, then debits and credits under one held write lock. SpacetimeDB figures are from its published keynote benchmark. Aegis-DB does not append to a commit log on this path, so this compares transfer throughput, not durability.
+
+| Workload | Aegis-DB | SpacetimeDB | |
+|----------|----------|-------------|---|
+| 0% contention, 100k accounts | 971,000 TPS | 107,850 TPS | 9.0x |
+| High contention (Zipf), 100k accounts | 2,542,000 TPS | 103,590 TPS | 24.5x |
+
+### HTTP API (50 concurrent connections, 10 s)
+
+| Endpoint | Ops/s | Avg | P99 |
+|----------|-------|-----|-----|
+| SQL insert | 72,441 | 689 µs | 1,880 µs |
+| SQL read | 71,587 | 697 µs | 1,993 µs |
+| Fund transfer | 18,008 | 2,776 µs | 5,101 µs |
+| Mixed 80/20 | 64,466 | 775 µs | 2,171 µs |
+
+Reproduce with `cargo bench -p aegis-server` (engine) and `cargo run --release -p aegis-benchmarks -- --concurrency 50 --duration 10` against a running server (HTTP).
+
+---
+
 ## Architecture
 
 ```
-aegis-server (REST API - Axum)
-    |
-    ├── aegis-query (SQL parser/planner/executor)
-    ├── aegis-document (JSON document store)
-    ├── aegis-timeseries (Gorilla compression)
-    ├── aegis-streaming (pub/sub, CDC)
-    ├── aegis-replication (Raft, sharding, 2PC)
-    └── aegis-monitoring (metrics, health)
-        |
-        ├── aegis-storage (backends, WAL, MVCC)
-        └── aegis-common (shared types, errors)
+aegis-server           REST API (Axum), auth, RBAC, compliance, backups
+ ├─ aegis-shield       request security middleware
+ ├─ aegis-db-vault     secrets and transit encryption
+ ├─ aegis-query        SQL parser, planner, executor
+ ├─ engines            aegis-document, aegis-timeseries, aegis-streaming,
+ │                     aegis-vector, aegis-fulltext, aegis-geo, aegis-columnar,
+ │                     aegis-object, aegis-widecolumn, aegis-ledger
+ ├─ aegis-replication  Raft, sharding, 2PC, CRDTs
+ ├─ aegis-updates      rolling OTA updates
+ ├─ aegis-monitoring   metrics and health
+ └─ aegis-storage      backends, WAL, MVCC, buffer pool
+     └─ aegis-common   shared types
+
+clients                aegis-client (Rust), aegisdb-cli, Python and JS SDKs
+aegis-dashboard        Leptos / WASM web console
 ```
 
-18 crates, ~69,000 lines of Rust code, 824 tests.
+Per-crate docs: [docs/crates](docs/crates).
 
 ---
 
@@ -484,69 +392,57 @@ aegis-server (REST API - Axum)
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/health` | GET | Health check |
-| `/api/v1/query` | POST | Execute SQL queries (positional `$1` params) |
-| `/api/v1/prepare` · `/prepared/execute` · `/prepared/:id` | POST/POST/DELETE | Prepared statements (prepare / execute / deallocate) |
-| `/api/v1/tables` | GET | List all tables |
-| `/api/v1/kv/keys` | GET/POST | List or set key-value pairs |
-| `/api/v1/kv/keys/:key` | GET/DELETE | Get or delete a key |
-| `/api/v1/kv/batch/{get,set,delete}` | POST | Batch KV operations |
-| `/api/v1/documents/collections` | GET/POST | List or create collections |
+| `/api/v1/auth/login` · `/logout` · `/me` · `/mfa/verify` | POST · POST · GET · POST | Sessions and MFA |
+| `/api/v1/query` | POST | SQL with positional `$1` params |
+| `/api/v1/prepare` · `/prepared/execute` · `/prepared/:id` | POST · POST · DELETE | Prepared statements |
+| `/api/v1/tables` · `/tables/:name` | GET | Tables and schema |
+| `/api/v1/kv/keys` · `/keys/:key` | GET/POST · GET/DELETE | Key-value |
+| `/api/v1/kv/batch/{get,set,delete}` | POST | Batch key-value |
+| `/api/v1/documents/collections` · `/:name` | GET/POST · DELETE | Collections |
 | `/api/v1/documents/collections/:name/documents` | GET/POST/PUT/PATCH/DELETE | Document CRUD |
-| `/api/v1/documents/collections/:name/query` | POST | Query (filter, sort, `cursor`/`next_cursor` pagination) |
-| `/api/v1/documents/collections/:name/batch-{insert,delete}` | POST | Bulk document insert/delete |
-| `/api/v1/timeseries/write` · `/write/batch` · `/query` | POST | Write one / many points, query (`start`, `end`, `tags`, `step`, `limit`) |
-| `/api/v1/timeseries/metrics/:name` | DELETE | Purge every series of a metric (admin) |
-| `/api/v1/graph/nodes` · `/nodes/:id` | POST/PUT/DELETE | Create / update / delete graph nodes |
-| `/api/v1/graph/edges` · `/edges/:id` | POST/PUT/DELETE | Create / update / delete graph edges |
-| `/api/v1/streaming/publish` | POST | Publish events |
-| `/api/v1/streaming/channels/:channel/sse` | GET | Live SSE event stream |
-| `/api/v1/vector/collections` · `/:name` | GET/POST · GET/DELETE | Vector collections (list/create/stats/drop) |
-| `/api/v1/vector/collections/:name/upsert` · `/batch` | POST | Upsert one / many vectors |
-| `/api/v1/vector/collections/:name/search` | POST | KNN search (HNSW) `{vector, k, filter}` |
-| `/api/v1/fts/indexes` · `/:name` | GET/POST · GET/DELETE | Full-text indexes (list/create/stats/drop) |
-| `/api/v1/fts/indexes/:name/documents` | POST | Index a document `{id, text, metadata}` |
-| `/api/v1/fts/indexes/:name/search` | POST | BM25 search `{query, k, filter}` |
-| `/api/v1/geo/collections` · `/:name` | GET/POST · GET/DELETE | Geo collections (list/create/stats/drop) |
-| `/api/v1/geo/collections/:name/features` · `/:id` | POST · GET/DELETE | Upsert / get / delete a feature |
-| `/api/v1/geo/collections/:name/radius` · `/bbox` · `/nearest` | POST | Radius / bbox / nearest-k (Haversine) |
-| `/api/v1/columnar/tables` · `/:name` | GET/POST · GET/DELETE | Columnar tables (list/create/stats/drop) |
-| `/api/v1/columnar/tables/:name/rows` · `/scan` · `/aggregate` | POST | Insert rows / scan / group-by aggregation |
-| `/api/v1/objects/buckets` · `/:bucket` | GET/POST · GET/DELETE | Object buckets (list/create/stats/drop) |
-| `/api/v1/objects/buckets/:bucket/object/*key` | PUT/GET/DELETE | Store / fetch (raw bytes) / delete an object |
-| `/api/v1/widecolumn/tables` · `/:name` | GET/POST · GET/DELETE | Wide-column tables (list/create/stats/drop) |
-| `/api/v1/widecolumn/tables/:name/rows/:row` | PUT/GET/DELETE | Set columns / get row / delete row (LWW) |
-| `/api/v1/ledger/ledgers` · `/:name` | GET/POST · GET/DELETE | Ledgers (list/create/stats/drop) |
-| `/api/v1/ledger/ledgers/:name/entries` · `/verify` | POST/GET · GET | Append / read entries · verify hash chain |
-| `/api/v1/auth/login` | POST | Authenticate |
-| `/api/v1/admin/*` | GET | Admin/monitoring endpoints |
-| `/api/v1/import/sql` | POST | Bulk import CSV/JSON data |
-| `/api/v1/compliance/*` | GET/POST | GDPR/HIPAA/CCPA endpoints |
+| `/api/v1/documents/collections/:name/query` | POST | Filter, sort, cursor pagination |
+| `/api/v1/documents/collections/:name/batch-{insert,delete}` | POST | Bulk documents |
+| `/api/v1/timeseries/write` · `/write/batch` · `/query` | POST | Write one or many points, query |
+| `/api/v1/timeseries/metrics` · `/metrics/:name` | GET/POST · DELETE | Metrics, admin purge |
+| `/api/v1/graph/nodes` · `/edges` (and `/:id`) | POST · PUT/DELETE | Graph nodes and edges |
+| `/api/v1/streaming/publish` · `/channels` | POST · GET/POST | Publish, channels |
+| `/api/v1/streaming/channels/:channel/sse` | GET | Live event stream |
+| `/api/v1/vector/collections/:name/{upsert,search}` | POST | Vectors and KNN search |
+| `/api/v1/fts/indexes/:name/{documents,search}` | POST | Index documents, BM25 search |
+| `/api/v1/geo/collections/:name/{features,radius,bbox,nearest}` | POST | Geo features and spatial queries |
+| `/api/v1/columnar/tables/:name/{rows,scan,aggregate}` | POST | Columnar insert, scan, aggregate |
+| `/api/v1/objects/buckets/:bucket/object/*key` | PUT/GET/DELETE | Objects |
+| `/api/v1/widecolumn/tables/:name/rows/:row` | PUT/GET/DELETE | Wide-column rows |
+| `/api/v1/ledger/ledgers/:name/entries` · `/verify` | POST/GET · GET | Append, read, verify |
+| `/api/v1/query-builder/execute` | POST | Structured query builder |
+| `/api/v1/admin/*` | GET/POST/PUT/DELETE | Cluster, users, roles, settings, backups |
+| `/api/v1/cluster/*` | GET/POST | Node info, peers, join, heartbeat |
+| `/api/v1/updates/*` | GET/POST | Rolling updates |
+| `/api/v1/compliance/*` | GET/POST/DELETE | GDPR, CCPA, consent, breaches |
+| `/api/v1/vault/*` | GET/POST/PUT/DELETE | Secrets and transit encryption |
+| `/api/v1/shield/*` | GET/POST/PUT/DELETE | Threat data, blocks, allowlist, policy |
 
-Full API docs: [docs/USER_GUIDE.md](docs/USER_GUIDE.md)
+Each of the newer engines also has list, create, stats and drop routes on its collections, indexes, tables, buckets or ledgers. Full reference: [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 
 ---
 
 ## Documentation
 
-- [User Guide](docs/USER_GUIDE.md) — Installation, configuration, usage
-- [Developer Guide](docs/DEVELOPER_GUIDE.md) — Contributing, architecture deep-dive
-- [AegisQL Reference](docs/AegisQL.md) — Query language documentation
-- [Security Guide](docs/SECURITY.md) — TLS, Vault, authentication
-- [Architecture](Aegis_Architecture.md) — Technical design overview
-- [Benchmark Results](benchmarks/RESULTS.md) — Full benchmark data and methodology
+- [Getting Started](docs/getting-started.md)
+- [User Guide](docs/USER_GUIDE.md): configuration and the full API
+- [Developer Guide](docs/DEVELOPER_GUIDE.md): architecture and contributing
+- [AegisQL Reference](docs/AegisQL.md)
+- [Security Guide](docs/SECURITY.md)
+- [Compliance](docs/COMPLIANCE.md)
+- [Changelog](CHANGELOG.md)
+- [Benchmark Results](benchmarks/RESULTS.md)
 
 ---
 
 ## License
 
-**Business Source License 1.1** — Free for development, testing, internal use, and non-commercial projects. Commercial database-as-a-service offerings require a license. Converts to Apache 2.0 on January 26, 2030.
+Aegis-DB is source-available under the **Business Source License 1.1**. Development, testing, internal use and self-hosted production are free. Offering Aegis-DB to third parties as a database service requires a commercial license. Each version converts to the Apache License 2.0 on January 26, 2030, or four years after its release, whichever comes first.
 
-See [LICENSE.md](LICENSE.md) for details. Commercial licensing: Devops@automatanexus.com
+See [LICENSE](LICENSE), [LICENSING.md](LICENSING.md) and [COMMERCIAL.md](COMMERCIAL.md). Commercial licensing: Devops@automatanexus.com
 
 Copyright 2024-2026 Andrew Jewell Sr / AutomataNexus LLC
-
----
-
-## Star History
-
-[![Star History Chart](https://api.star-history.com/svg?repos=AutomataNexus/Aegis-DB&type=Date)](https://star-history.com/#AutomataNexus/Aegis-DB&Date)
